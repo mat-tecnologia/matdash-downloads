@@ -1,0 +1,86 @@
+name: Totem (imagem do Raspberry Pi)
+
+# Constrói a imagem do totem a partir do repositório privado mat-tecnologia/matdash e publica como release aqui.
+# Release só quando painel/totem mudou desde o último (o commit vai no corpo do release), ou quando forçado.
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Ramo, tag ou commit do matdash
+        default: main
+      forcar:
+        description: Publica mesmo sem mudança em painel/totem
+        type: boolean
+        default: false
+  schedule:
+    - cron: '17 6 * * *'   # 03:17 em São Paulo
+
+permissions:
+  contents: write
+
+concurrency:
+  group: totem
+  cancel-in-progress: false
+
+jobs:
+  verificar:
+    runs-on: ubuntu-latest
+    outputs:
+      construir: ${{ steps.v.outputs.construir }}
+      commit: ${{ steps.v.outputs.commit }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: mat-tecnologia/matdash
+          ref: ${{ inputs.ref || 'main' }}
+          token: ${{ secrets.MATDASH_TOKEN }}
+          path: matdash
+          fetch-depth: 0
+      - id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCAR: ${{ inputs.forcar || false }}
+        run: |
+          commit=$(git -C matdash log -1 --format=%H -- painel/totem)
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          ultimo=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 50 --json tagName -q '.[].tagName' | grep '^totem-' | head -1 || true)
+          anterior=""
+          if [ -n "$ultimo" ]; then
+            anterior=$(gh release view "$ultimo" --repo "$GITHUB_REPOSITORY" --json body -q .body | sed -n 's/^Commit do totem: \([0-9a-f]*\).*/\1/p')
+          fi
+          if [ "$FORCAR" = "true" ] || [ "$commit" != "$anterior" ]; then echo "construir=true"; else echo "construir=false"; fi >> "$GITHUB_OUTPUT"
+          echo "painel/totem em $commit; último release: ${ultimo:-nenhum} (${anterior:-?})"
+
+  imagem:
+    needs: verificar
+    if: needs.verificar.outputs.construir == 'true'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: mat-tecnologia/matdash
+          ref: ${{ inputs.ref || 'main' }}
+          token: ${{ secrets.MATDASH_TOKEN }}
+          path: matdash
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: matdash/painel/totem/agente/go.mod
+          cache-dependency-path: matdash/painel/totem/agente/go.sum
+      - name: Testes do agente
+        run: make teste
+        working-directory: matdash/painel/totem
+      - name: Construir a imagem
+        run: make imagem
+        working-directory: matdash/painel/totem
+      - name: Publicar o release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ needs.verificar.outputs.commit }}
+        run: |
+          tag="totem-$(date -u +%Y.%m.%d)-$(echo "$COMMIT" | cut -c1-7)"
+          printf '%s\n\n%s\n' \
+            "Imagem do totem MatDash para Raspberry Pi 3, 4, 5, 400 e Zero 2 W (64 bits). Como gravar: README deste repositório." \
+            "Commit do totem: $COMMIT" > notas.md
+          gh release create "$tag" matdash/painel/totem/imagem/saida/* --repo "$GITHUB_REPOSITORY" \
+            --title "Totem $(date -u +%d/%m/%Y)" --notes-file notas.md --latest
