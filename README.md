@@ -6,6 +6,7 @@ pacotes e os workflows que os constroem.
 | O quê | Para quê | Onde |
 |---|---|---|
 | **Imagem do totem** (`matdash-totem-<data>.img.zip`) | Raspberry Pi 3, 4, 5, 400 e Zero 2 W ligado a uma TV ou monitor | [Último totem](https://github.com/mat-tecnologia/matdash-downloads/releases?q=totem&expanded=true) |
+| **Firmware da placa** (`matdash-<placa>-<versão>-completo.bin`) | Placas ESP32-S3 Guition JC4827W543C (4,3") e JC8048W550 (5"), para gravar pela USB | [Última placa](https://github.com/mat-tecnologia/matdash-downloads/releases?q=placa&expanded=true) |
 | **MatDash PC para Mac** (`matdash-pc-mac-universal.zip`) | Atalhos do painel no Mac (Apple Silicon e Intel, macOS 12+) | [Último PC](https://github.com/mat-tecnologia/matdash-downloads/releases?q=pc&expanded=true) |
 | **MatDash PC para Linux** (`matdash-pc-linux-amd64`, `-arm64`) | Atalhos do painel no Linux | [Último PC](https://github.com/mat-tecnologia/matdash-downloads/releases?q=pc&expanded=true) |
 
@@ -20,6 +21,18 @@ pacotes e os workflows que os constroem.
    sua rede. Depois a TV mostra um código: digite em dash.mattecnologia.com.br › Adicionar aparelho.
 
 Só 64 bits: Pi Zero W, Pi 1 e Pi 2 antigos não funcionam.
+
+## Placa (ESP32-S3)
+
+Só para placa nova ou para recuperar uma: placa em uso se atualiza sozinha pela rede.
+
+1. Baixe o `-completo.bin` da sua placa no release `placa-…` mais novo.
+2. Grave no endereço `0x0`: `esptool.py --chip esp32s3 write_flash 0x0 <arquivo>`, ou pelo navegador em
+   espressif.github.io/esptool-js. Se a placa não entrar em modo de gravação, segure BOOT, aperte RESET e solte BOOT.
+3. A placa mostra a rede `MatDash-XXXX` para configurar o Wi-Fi e depois um código: digite em
+   dash.mattecnologia.com.br › Adicionar aparelho.
+
+Gravar o arquivo completo apaga o Wi-Fi e o pareamento salvos. Este release é publicado à mão.
 
 ## MatDash PC
 
