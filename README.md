@@ -32,7 +32,7 @@ Só para placa nova ou para recuperar uma: placa em uso se atualiza sozinha pela
 3. A placa mostra a rede `MatDash-XXXX` para configurar o Wi-Fi e depois um código: digite em
    dash.mattecnologia.com.br › Adicionar aparelho.
 
-Gravar o arquivo completo apaga o Wi-Fi e o pareamento salvos. Este release é publicado à mão.
+Gravar o arquivo completo apaga o Wi-Fi e o pareamento salvos.
 
 ## MatDash PC
 
@@ -48,5 +48,7 @@ publicam aqui:
 
 - `totem.yml`: constrói a imagem num runner arm64 (cerca de 30 min). Roda à mão (Actions › Totem › Run workflow) e
   toda madrugada, mas só gera release novo quando `painel/totem` mudou desde o último.
+- `placa.yml`: compila o firmware das duas placas e monta as imagens. Roda à mão e toda madrugada; gera release
+  quando a versão do firmware muda.
 - `pc.yml`: constrói o app de Mac e os binários de Linux. Roda à mão e toda madrugada; gera release quando
   `pc/VERSAO` muda.

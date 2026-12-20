@@ -1,0 +1,106 @@
+name: Placa (firmware ESP32-S3)
+
+# Compila o firmware das placas a partir do repositório privado mat-tecnologia/matdash e publica como release
+# placa-<versão>: por placa, a imagem completa (bootloader + partições + aplicativo, para gravar em 0x0) e o aplicativo
+# sozinho. Release só quando MATDASH_VERSAO muda (a tag já existir = nada a fazer), ou quando forçado.
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Ramo, tag ou commit do matdash
+        default: main
+      forcar:
+        description: Refaz o release da versão atual
+        type: boolean
+        default: false
+  schedule:
+    - cron: '17 7 * * *'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: placa
+  cancel-in-progress: false
+
+jobs:
+  verificar:
+    runs-on: ubuntu-latest
+    outputs:
+      construir: ${{ steps.v.outputs.construir }}
+      versao: ${{ steps.v.outputs.versao }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: mat-tecnologia/matdash
+          ref: ${{ inputs.ref || 'main' }}
+          token: ${{ secrets.MATDASH_TOKEN }}
+          path: matdash
+          sparse-checkout: painel/firmware/lib/matdash_core/versao.h
+      - id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCAR: ${{ inputs.forcar || false }}
+        run: |
+          versao=$(sed -n 's/^#define MATDASH_VERSAO "\([0-9][0-9.]*\)".*/\1/p' matdash/painel/firmware/lib/matdash_core/versao.h)
+          [ -n "$versao" ] || { echo "::error::não achei MATDASH_VERSAO em versao.h"; exit 1; }
+          echo "versao=$versao" >> "$GITHUB_OUTPUT"
+          if [ "$FORCAR" = "true" ] || ! gh release view "placa-$versao" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "construir=true"; else echo "construir=false"; fi >> "$GITHUB_OUTPUT"
+
+  publicar:
+    needs: verificar
+    if: needs.verificar.outputs.construir == 'true'
+    runs-on: ubuntu-latest
+    env:
+      VERSAO: ${{ needs.verificar.outputs.versao }}
+      PLACAS: jc4827w543c jc8048w550
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: downloads
+      - uses: actions/checkout@v4
+        with:
+          repository: mat-tecnologia/matdash
+          ref: ${{ inputs.ref || 'main' }}
+          token: ${{ secrets.MATDASH_TOKEN }}
+          path: matdash
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: pio-${{ hashFiles('matdash/painel/firmware/platformio.ini') }}
+      - run: pip install platformio esptool
+      - name: Compila as duas placas
+        working-directory: matdash/painel/firmware
+        env:
+          MATDASH_API_BASE: https://dash.mattecnologia.com.br   # sem isto o firmware aponta para a rede local
+        run: pio run $(printf -- '-e %s ' $PLACAS)
+      - name: Monta as imagens
+        run: |
+          mkdir saida
+          boot0=$(find ~/.platformio/packages -name boot_app0.bin | head -n 1)
+          [ -f "$boot0" ] || { echo "::error::não achei o boot_app0.bin do framework"; exit 1; }
+          for p in $PLACAS; do
+            d=matdash/painel/firmware/.pio/build/$p
+            cp "$d/firmware.bin" "saida/matdash-$p-$VERSAO-ota.bin"
+            # Os mesmos endereços de particoes_ota.csv: bootloader, tabela, otadata e o app no primeiro slot.
+            esptool --chip esp32s3 merge-bin -o "saida/matdash-$p-$VERSAO-completo.bin" \
+              --flash-mode keep --flash-freq keep --flash-size keep \
+              0x0 "$d/bootloader.bin" 0x8000 "$d/partitions.bin" 0xe000 "$boot0" 0x10000 "$d/firmware.bin"
+            esptool image-info "saida/matdash-$p-$VERSAO-completo.bin" | grep -q "Checksum: .* (valid)" \
+              || { echo "::error::imagem da $p inválida"; exit 1; }
+            grep -aq "dash.mattecnologia.com.br" "saida/matdash-$p-$VERSAO-ota.bin" \
+              || { echo "::error::o firmware da $p não aponta para a produção"; exit 1; }
+          done
+          (cd saida && sha256sum *.bin > SHA256SUMS.txt)
+          sed "s/VERSAO/$VERSAO/g" downloads/.github/placa-notas.md > notas.md
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete "placa-$VERSAO" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag 2>/dev/null || true
+          gh release create "placa-$VERSAO" saida/* --repo "$GITHUB_REPOSITORY" --title "Placa $VERSAO" \
+            --notes-file notas.md --latest=false
